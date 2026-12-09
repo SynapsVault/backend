@@ -48,7 +48,7 @@
   "dependencies": {
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/exporter-trace-otlp-http": "^0.301.2",
-    "@opentelemetry/instrumentation-express": "^0.73.0",
+    "@opentelemetry/instrumentation-express": "^0.74.1",
     "@opentelemetry/instrumentation-http": "^0.301.2",
     "@opentelemetry/instrumentation-undici": "^0.36.1",
     "@opentelemetry/resources": "^3.1.1",
@@ -60,7 +60,7 @@
     "@supabase/supabase-js": "^2.119.2",
     "@x402/core": "^2.31.0",
     "@x402/express": "^2.31.0",
-    "@x402/fetch": "^2.9.0",
+    "@x402/fetch": "^2.33.0",
     "@x402/stellar": "^2.31.0",
     "compression": "^1.8.1",
     "cors": "^2.8.6",
@@ -75,7 +75,7 @@
     "postgres": "^3.4.9",
     "prom-client": "^15.1.3",
     "redis": "^4.7.1",
-    "sharp": "^0.35.2",
+    "sharp": "^0.35.6",
     "zod": "^4.3.6"
   },
   "devDependencies": {
@@ -84,7 +84,7 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/multer": "^2.1.0",
-    "@types/node": "^22.15.0",
+    "@types/node": "^22.20.7",
     "@types/supertest": "^6.0.2",
     "drizzle-kit": "^0.31.10",
     "supertest": "^6.3.3",
