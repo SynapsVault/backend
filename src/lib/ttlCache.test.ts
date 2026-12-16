@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { createTtlCache } from "./ttlCache.js";
+import { createTtlCache, MAX_EXPIRED_RECLAIM_PROBES } from "./ttlCache.js";
 import { cacheHits, cacheMisses } from "./metrics.js";
 
 beforeEach(() => {
@@ -90,6 +90,80 @@ describe("createTtlCache", () => {
 
     expect(cache.get("a")).toBe("updated");
     expect(cache.get("b")).toBe("2");
+  });
+
+  it("reclaims expired newer entries under capacity pressure so live older entries survive (#393)", () => {
+    const clock = fakeClock(1_000);
+    const cache = createTtlCache<string>({
+      defaultTtlMs: 10_000,
+      maxSize: 3,
+      now: clock.now,
+    });
+
+    cache.set("older-live", "keep-me", 10_000);
+    cache.set("newer-short", "expire-me", 50);
+    cache.set("middle-live", "keep-me-too", 10_000);
+
+    clock.advance(100); // t = 1100: "newer-short" has expired, others remain live
+    cache.set("incoming", "fresh", 10_000);
+
+    expect(cache.size).toBe(3);
+    expect(cache.get("older-live")).toBe("keep-me");
+    expect(cache.get("middle-live")).toBe("keep-me-too");
+    expect(cache.get("incoming")).toBe("fresh");
+    expect(cache.get("newer-short")).toBeUndefined();
+  });
+
+  it("retains strict FIFO eviction order when all entries are still fresh (#393)", () => {
+    const clock = fakeClock(0);
+    const cache = createTtlCache<string>({
+      defaultTtlMs: 5_000,
+      maxSize: 3,
+      now: clock.now,
+    });
+
+    cache.set("first", "1", 5_000);
+    clock.advance(10);
+    cache.set("second", "2", 5_000);
+    clock.advance(10);
+    cache.set("third", "3", 5_000);
+    clock.advance(10);
+
+    cache.set("fourth", "4", 5_000);
+    expect(cache.get("first")).toBeUndefined();
+    expect(cache.get("second")).toBe("2");
+    expect(cache.get("third")).toBe("3");
+    expect(cache.get("fourth")).toBe("4");
+  });
+
+  it("advances the bounded probe cursor across larger caches to reclaim expired slots beyond the probe window (#393)", () => {
+    const clock = fakeClock(0);
+    const totalCap = MAX_EXPIRED_RECLAIM_PROBES + 20;
+    const livePrefixCount = MAX_EXPIRED_RECLAIM_PROBES + 5;
+    const cache = createTtlCache<number>({
+      defaultTtlMs: 10_000,
+      maxSize: totalCap,
+      now: clock.now,
+    });
+
+    for (let i = 0; i < livePrefixCount; i++) {
+      cache.set(`live-${i}`, i, 10_000);
+    }
+    for (let i = livePrefixCount; i < totalCap; i++) {
+      cache.set(`short-${i}`, i, 50);
+    }
+
+    clock.advance(100); // short-* entries are now expired beyond the first probe window
+
+    // First insert scans the first 64 live entries (bounded work) and falls back to FIFO once;
+    // second insert continues from index 64, reaches the expired region, and reclaims an expired slot.
+    cache.set("new-1", 1001, 10_000);
+    cache.set("new-2", 1002, 10_000);
+
+    expect(cache.size).toBe(totalCap);
+    expect(cache.get("live-1")).toBe(1);
+    expect(cache.get("new-1")).toBe(1001);
+    expect(cache.get("new-2")).toBe(1002);
   });
 
   describe("metrics (#284)", () => {
