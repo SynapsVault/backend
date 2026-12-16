@@ -16,9 +16,13 @@ const SENSITIVE_KEYS = [
   "OPENROUTER_API_KEY",
 ];
 
-function isSensitiveKey(key: string): boolean {
+const NORMALIZED_SENSITIVE_KEYS = SENSITIVE_KEYS.map((sensitive) =>
+  sensitive.toLowerCase(),
+);
+
+export function isSensitiveKey(key: string): boolean {
   const lower = key.toLowerCase();
-  return SENSITIVE_KEYS.some((sensitive) => lower.includes(sensitive));
+  return NORMALIZED_SENSITIVE_KEYS.some((sensitive) => lower.includes(sensitive));
 }
 
 export function initSentry(): void {
