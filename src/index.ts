@@ -1,8 +1,7 @@
 // Must load before anything else so HTTP/Express/fetch instrumentation can
-// patch those modules before they're used (#307). A `node --import` preload
-// (see package.json) would guarantee strict ordering; this is the pragmatic
-// version for a `tsx`-run dev/prod entrypoint.
-import "./tracing.js";
+// patch those modules before they're used (#307). See src/tracing.ts for the
+// full bootstrap and shutdown documentation.
+import { shutdownTracing } from "./tracing.js";
 import type { Server } from "node:http";
 import { config } from "./config.js";
 import { captureServerException } from "./lib/sentry.js";
@@ -259,6 +258,9 @@ async function gracefulShutdown(signal: string): Promise<void> {
     await closeSignatureReplayStore();
     await releaseWorkerLeaderLock();
     await pgClient.end({ timeout: 5 });
+    // Flush and shut down the OTel SDK after all in-flight spans are done.
+    // Bounded internally so an unresponsive collector cannot block exit (#398).
+    await shutdownTracing();
     const forced = timedOut && inFlightCount() > 0;
     rootLogger.info({ event: "shutdown_complete", signal, forced }, "graceful shutdown complete");
     process.exit(forced ? 1 : 0);

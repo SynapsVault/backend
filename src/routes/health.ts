@@ -10,7 +10,10 @@ import { getWorkerStatus } from "../lib/workerStatus.js";
 
 const router: RouterType = Router();
 const SERVICE_NAME = "synapsvault";
-const SERVICE_VERSION = "1.0.0";
+// Resolved once at module load. Docker injects APP_VERSION via build-arg;
+// fall back to the package.json semver so local/dev builds always report
+// something meaningful rather than "unknown".
+const SERVICE_VERSION = process.env.APP_VERSION ?? "1.0.0";
 
 interface TableRow {
   table_name: string;
@@ -81,6 +84,7 @@ router.get(
       res.status(503).json({
         status: "shutting_down",
         service: SERVICE_NAME,
+        version: SERVICE_VERSION,
         timestamp: new Date().toISOString(),
       });
       return;
