@@ -50,7 +50,7 @@ vi.mock("./lib/idempotencyPgStore.js", () => ({
   createPostgresRowStore: vi.fn(),
   createSharedIdempotencyStore: vi.fn(),
 }));
-vi.mock("./tracing.js", () => ({}));
+vi.mock("./tracing.js", () => ({ shutdownTracing: vi.fn(async () => {}) }));
 
 describe("#53 uncaughtException handler", () => {
   afterEach(() => {
