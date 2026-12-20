@@ -4,6 +4,7 @@ import type { UploadTempSweepResult } from "../middleware/uploadGuards.js";
 const m = vi.hoisted(() => ({
   sweep: vi.fn(),
   recordWorkerPass: vi.fn(),
+  recordWorkerFailure: vi.fn(),
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
@@ -21,6 +22,7 @@ vi.mock("../middleware/uploadGuards.js", () => ({
 
 vi.mock("../lib/workerStatus.js", () => ({
   recordWorkerPass: m.recordWorkerPass,
+  recordWorkerFailure: m.recordWorkerFailure,
 }));
 
 import {

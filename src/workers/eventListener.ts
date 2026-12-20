@@ -6,7 +6,7 @@ import { db } from "../db/client.js";
 import { resources, ledgerCheckpoints } from "../db/schema.js";
 import { config } from "../config.js";
 import { getLogger } from "../lib/logger.js";
-import { recordWorkerPass } from "../lib/workerStatus.js";
+import { recordWorkerPass, recordWorkerFailure } from "../lib/workerStatus.js";
 
 const POLL_INTERVAL_MS = 30_000;
 const EVENT_PAGE_LIMIT = 100;
@@ -319,18 +319,25 @@ async function pollEvents(): Promise<void> {
   pollInFlight = true;
 
   try {
-    await pollEventsInner();
-    recordWorkerPass("eventListener");
+    const ok = await pollEventsInner();
+    if (ok) {
+      recordWorkerPass("eventListener");
+    } else {
+      recordWorkerFailure("eventListener");
+    }
+  } catch (err) {
+    recordWorkerFailure("eventListener");
+    getLogger().error({ event: "event_listener_poll_error", err }, "event polling failed");
   } finally {
     pollInFlight = false;
   }
 }
 
-async function pollEventsInner(): Promise<void> {
+async function pollEventsInner(): Promise<boolean> {
   const lastLedger = await loadLastLedger();
   if (lastLedger === 0) {
     await saveLastLedger(1);
-    return;
+    return true;
   }
 
   try {
@@ -350,7 +357,7 @@ async function pollEventsInner(): Promise<void> {
 
     const events: SorobanEvent[] = response?.events ?? [];
 
-    if (events.length === 0) return;
+    if (events.length === 0) return true;
 
     // Only advance the checkpoint past events whose handlers completed.
     let lastSuccessfulLedger = lastLedger;
@@ -405,8 +412,10 @@ async function pollEventsInner(): Promise<void> {
     }
 
     await saveLastLedger(lastSuccessfulLedger + 1);
+    return true;
   } catch (err) {
     getLogger().error({ event: "event_listener_poll_error", err }, "event polling failed");
+    return false;
   }
 }
 

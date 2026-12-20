@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   limit: vi.fn(),
   applySettlement: vi.fn(),
   recordWorkerPass: vi.fn(),
+  recordWorkerFailure: vi.fn(),
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
 }));
 
@@ -25,6 +26,7 @@ vi.mock("../lib/logger.js", () => ({
 
 vi.mock("../lib/workerStatus.js", () => ({
   recordWorkerPass: m.recordWorkerPass,
+  recordWorkerFailure: m.recordWorkerFailure,
 }));
 
 import {

@@ -16,7 +16,7 @@ import { deliver } from "../services/webhookService.js";
 import { resolveTarget } from "../services/webhookService.js";
 import type { WebhookPayload } from "../services/webhookService.js";
 import { webhookOutboxExhaustedTotal } from "../lib/metrics.js";
-import { recordWorkerPass } from "../lib/workerStatus.js";
+import { recordWorkerPass, recordWorkerFailure } from "../lib/workerStatus.js";
 
 const WORKER_INTERVAL_MS = 10_000; // poll every 10 s
 const BASE_BACKOFF_MS = 1_000;     // 1 s, 2 s, 4 s, …
@@ -63,6 +63,8 @@ async function tick(): Promise<void> {
 
     if (!deliveryFailed && !cleanupFailed) {
       recordWorkerPass("webhookOutbox");
+    } else {
+      recordWorkerFailure("webhookOutbox");
     }
   } finally {
     inFlight = false;

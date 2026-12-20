@@ -13,7 +13,7 @@ import { deleteFile, downloadFile, uploadFile } from "../storage/supabaseStorage
 import { MAX_THUMBNAIL_PIXELS } from "../lib/uploadValidation.js";
 import { config } from "../config.js";
 import { getLogger } from "../lib/logger.js";
-import { recordWorkerPass } from "../lib/workerStatus.js";
+import { recordWorkerPass, recordWorkerFailure } from "../lib/workerStatus.js";
 
 const WORKER_INTERVAL_MS = 60_000;
 const MAX_RETRY_ATTEMPTS = 3;
@@ -67,6 +67,9 @@ async function tick(): Promise<void> {
     await processCleanupJobs();
     await processThumbnailJobs();
     recordWorkerPass("retryPending");
+  } catch (err) {
+    recordWorkerFailure("retryPending");
+    getLogger().error({ event: "retry_worker_tick_error", err }, "retry worker tick failed");
   } finally {
     inFlight = false;
   }
