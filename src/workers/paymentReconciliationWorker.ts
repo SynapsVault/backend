@@ -3,7 +3,7 @@ import { db } from "../db/client.js";
 import { payments } from "../db/schema.js";
 import { applySettlement } from "../lib/paymentSettlement.js";
 import { getLogger } from "../lib/logger.js";
-import { recordWorkerPass } from "../lib/workerStatus.js";
+import { recordWorkerPass, recordWorkerFailure } from "../lib/workerStatus.js";
 
 const INTERVAL_MS = 60_000;
 const MIN_AGE_MS = 2 * 60_000;
@@ -92,6 +92,7 @@ export function startPaymentReconciliationWorker(): void {
       // forward movement. Only a top-level failure (e.g. DB query) skips this.
       recordWorkerPass("paymentReconciliation");
     } catch (err) {
+      recordWorkerFailure("paymentReconciliation");
       getLogger().error({ event: "payment_reconcile_failed", err }, "payment reconciliation failed");
     } finally {
       inFlight = false;

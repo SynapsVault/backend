@@ -41,6 +41,7 @@ vi.mock("../lib/metrics.js", () => ({
 
 vi.mock("../lib/workerStatus.js", () => ({
   recordWorkerPass: vi.fn(),
+  recordWorkerFailure: vi.fn(),
 }));
 
 import {

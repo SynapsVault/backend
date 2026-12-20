@@ -13,7 +13,7 @@
 import { config } from "../config.js";
 import { getLogger } from "../lib/logger.js";
 import { sweepStaleUploadTempFiles } from "../middleware/uploadGuards.js";
-import { recordWorkerPass } from "../lib/workerStatus.js";
+import { recordWorkerPass, recordWorkerFailure } from "../lib/workerStatus.js";
 
 let intervalHandle: ReturnType<typeof setInterval> | null = null;
 let inFlight = false;
@@ -49,6 +49,7 @@ async function tick(): Promise<void> {
     }
     recordWorkerPass("uploadTempSweep");
   } catch (err) {
+    recordWorkerFailure("uploadTempSweep");
     getLogger().error(
       { err, event: "upload_temp_sweep_tick_error" },
       "upload temp sweep tick failed",
