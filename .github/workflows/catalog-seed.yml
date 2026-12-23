@@ -57,7 +57,14 @@ jobs:
       - name: Seed via SQL
         id: seed
         run: |
-          PGPASSWORD=synapse psql -h 127.0.0.1 -U synapse -d synapsvault << 'SQL'
+          # -v ON_ERROR_STOP=1 causes psql to exit non-zero on the first SQL
+          # error, which propagates to the step and fails the job (#401).
+          # The explicit BEGIN/COMMIT ensures publisher inserts are rolled back
+          # if the resource inserts fail, keeping the database consistent.
+          PGPASSWORD=synapse psql -h 127.0.0.1 -U synapse -d synapsvault \
+            -v ON_ERROR_STOP=1 \
+            << 'SQL'
+          BEGIN;
           INSERT INTO publishers (id, name, email, wallet_address, api_key_hash, created_at)
           VALUES
             ('pub_001', 'SynapsVault Research Lab', 'research@synapsvault.demo',
@@ -88,6 +95,7 @@ jobs:
              'https://github.com/x402-org/x402', true, 'verified', 'none',
              'GDEJJLXV2CNHF5HEGX34MU4G6L4PRVUAGD4ANF77ZDYTQJKSDSDYVVI6', NOW())
           ON CONFLICT DO NOTHING;
+          COMMIT;
           SELECT 'publishers' AS tbl, COUNT(*)::text FROM publishers
           UNION ALL SELECT 'resources', COUNT(*)::text FROM resources;
           SQL
@@ -96,13 +104,38 @@ jobs:
         run: npm run build
       - name: Start server (non-blocking)
         run: |
+          # Track the PID so we can detect early exit during the health poll
+          # and surface relevant logs instead of timing out silently (#402).
           nohup node dist/index.js > /tmp/server.log 2>&1 &
-          sleep 15
+          SERVER_PID=$!
+          echo "SERVER_PID=$SERVER_PID" >> "$GITHUB_ENV"
+          echo "Server started with PID $SERVER_PID"
+
+          # Poll /health until the server is ready or the deadline is reached.
+          # Deadline is 30 s; tick every 2 s → at most 15 probes.
+          DEADLINE=30
+          ELAPSED=0
+          INTERVAL=2
+          until curl -sf http://localhost:3000/health > /dev/null 2>&1; do
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "::error::Server process $SERVER_PID exited before becoming healthy"
+              echo "=== SERVER LOG ==="
+              cat /tmp/server.log || true
+              exit 1
+            fi
+            if [ "$ELAPSED" -ge "$DEADLINE" ]; then
+              echo "::error::Server did not become healthy within ${DEADLINE}s"
+              echo "=== SERVER LOG ==="
+              cat /tmp/server.log || true
+              exit 1
+            fi
+            sleep "$INTERVAL"
+            ELAPSED=$((ELAPSED + INTERVAL))
+          done
+          echo "Server healthy after ${ELAPSED}s"
           echo "=== SERVER LOG (first 60 lines) ==="
           head -60 /tmp/server.log || true
           echo "=== END LOG ==="
-          # Check if still running
-          pgrep -f "node dist/index.js" && echo "Server process alive" || echo "Server process DIED"
       - name: Verify catalog
         id: verify
         run: |
@@ -116,21 +149,78 @@ jobs:
           fi
 
           echo "=== /resources ==="
-          RESOURCES_JSON=$(curl -s http://localhost:3000/resources)
-          RESOURCE_COUNT=$(echo "$RESOURCES_JSON" | python3 -c "
-          import sys,json
-          d=json.load(sys.stdin)
-          items=d.get('resources',d.get('data',d if isinstance(d,list) else []))
-          print(len(items))
-          for r in items:
-            print(f'  {r.get(\"title\",\"?\")} @ {r.get(\"price\",\"?\")} USDC', file=__import__('sys').stderr)
-          " 2>/tmp/resource_lines.txt)
-          cat /tmp/resource_lines.txt || true
-          echo "CATALOG: $RESOURCE_COUNT resources"
-          if [ "$RESOURCE_COUNT" != "3" ]; then
-            echo "::error::Expected 3 resources, got $RESOURCE_COUNT" >&2
+          curl -sf http://localhost:3000/resources > /tmp/resources.json || {
+            echo "::error::Failed to fetch /resources"
             exit 1
-          fi
+          }
+
+          # Strict validation (#403):
+          # 1. Response must be valid JSON with a top-level "resources" key (not a
+          #    fallback array or alternate envelope key).
+          # 2. Each expected fixture ID must be present.
+          # 3. Each fixture's price must match the seeded value exactly.
+          python3 - <<'PYEOF'
+          import json, sys
+
+          with open('/tmp/resources.json') as f:
+              raw = f.read()
+
+          # Reject malformed JSON outright
+          try:
+              body = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              print(f'::error::Malformed JSON from /resources: {exc}', file=sys.stderr)
+              sys.exit(1)
+
+          # Require the canonical envelope key — no silent fallbacks
+          if not isinstance(body, dict) or 'resources' not in body:
+              print(
+                  f'::error::Unexpected /resources envelope — '
+                  f'expected object with "resources" key, got: {raw[:200]}',
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          items = body['resources']
+          if not isinstance(items, list):
+              print(f'::error::"resources" value is not a list: {type(items)}', file=sys.stderr)
+              sys.exit(1)
+
+          # Index by ID for O(1) lookups
+          by_id = {r['id']: r for r in items if isinstance(r, dict) and 'id' in r}
+
+          EXPECTED = {
+              'res_001': '0.50',
+              'res_002': '1.00',
+              'res_003': '0.25',
+          }
+
+          errors = []
+
+          # Check count before individual IDs so the message is obvious
+          if len(items) != 3:
+              errors.append(f'expected 3 resources, got {len(items)}')
+
+          for rid, expected_price in EXPECTED.items():
+              if rid not in by_id:
+                  errors.append(f'missing fixture ID {rid}')
+                  continue
+              actual_price = str(by_id[rid].get('price', ''))
+              if actual_price != expected_price:
+                  errors.append(
+                      f'{rid} price mismatch: expected {expected_price}, got {actual_price}'
+                  )
+
+          if errors:
+              print('::error::Catalog verification failed — ' + '; '.join(errors), file=sys.stderr)
+              print('Response body:', file=sys.stderr)
+              print(raw[:1000], file=sys.stderr)
+              sys.exit(1)
+
+          for r in items:
+              print(f"  {r.get('id')} | {r.get('title','?')} @ {r.get('price','?')} USDC")
+          print(f'Catalog OK: {len(items)} resources, all IDs and prices verified')
+          PYEOF
 
           # Validate admin/stats: must return HTTP 200 and match seeded counts.
           # The key is never printed to avoid leaking it in logs (closes #404).

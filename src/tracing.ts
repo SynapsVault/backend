@@ -18,23 +18,37 @@
  *   achieves the same effective ordering for a tsx-run dev entrypoint.
  *
  * No-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set: nothing is started,
- * nothing is exported, zero overhead locally.
+ * nothing is exported, zero overhead locally. Instrumentation packages are
+ * not loaded at all when the endpoint is absent (#400).
  */
-import { NodeSDK } from "@opentelemetry/sdk-node";
-import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
-import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
-import { ExpressInstrumentation } from "@opentelemetry/instrumentation-express";
-import { UndiciInstrumentation } from "@opentelemetry/instrumentation-undici";
-import { resourceFromAttributes } from "@opentelemetry/resources";
-import { ATTR_SERVICE_NAME } from "@opentelemetry/semantic-conventions";
 
 const TRACING_SHUTDOWN_TIMEOUT_MS = 5_000;
 
 const otlpEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 
-let sdk: NodeSDK | null = null;
+// Dynamically typed so we can keep `sdk` untyped without importing NodeSDK
+// at the top level (which would load all instrumentation packages eagerly).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let sdk: any | null = null;
 
 if (otlpEndpoint) {
+  // All OTel packages are required here, inside the runtime guard, so they
+  // are never loaded when tracing is disabled (#400).
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { NodeSDK } = require("@opentelemetry/sdk-node") as typeof import("@opentelemetry/sdk-node");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { OTLPTraceExporter } = require("@opentelemetry/exporter-trace-otlp-http") as typeof import("@opentelemetry/exporter-trace-otlp-http");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { HttpInstrumentation } = require("@opentelemetry/instrumentation-http") as typeof import("@opentelemetry/instrumentation-http");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { ExpressInstrumentation } = require("@opentelemetry/instrumentation-express") as typeof import("@opentelemetry/instrumentation-express");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { UndiciInstrumentation } = require("@opentelemetry/instrumentation-undici") as typeof import("@opentelemetry/instrumentation-undici");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { resourceFromAttributes } = require("@opentelemetry/resources") as typeof import("@opentelemetry/resources");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { ATTR_SERVICE_NAME } = require("@opentelemetry/semantic-conventions") as typeof import("@opentelemetry/semantic-conventions");
+
   sdk = new NodeSDK({
     resource: resourceFromAttributes({
       [ATTR_SERVICE_NAME]: process.env.OTEL_SERVICE_NAME ?? "synapsvault-server",
